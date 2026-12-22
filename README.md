@@ -32,6 +32,14 @@ Open http://localhost:3000 and keep the terminal open. The dev command builds th
 4. Use the three-dot menu and choose **Delete note**. Cancel first to check that the note stays. Repeat and confirm to remove it.
 5. Press / or Ctrl+K to search. Ctrl+Enter saves an open note. Escape closes a dialog and prompts before discarding an edited draft. The Mac equivalents use Command.
 
+## Recover an interrupted edit
+
+1. Start a note and enter a title and body. Tap **Add label** and type a label, or tap an existing label. Pressing Done on the label field leaves the editor open.
+2. When **Draft on this device** appears, reload the page without saving. Choose **Resume draft** and check the title, body and label.
+3. Tap **Create note** or **Save changes** to write to the server. Reload again to check that the note is there and the draft prompt is gone. To abandon an edit, choose **Cancel** and then **Discard**.
+
+Drafts use browser storage in the same notebook and browser profile. The app removes drafts older than seven days when it next checks that notebook. Clearing cookies or site data, leaving private browsing or switching browsers can make drafts unavailable. If storage is blocked or full, the editor shows **Draft backup unavailable**. Save manually before leaving the page. If the original note was changed or removed elsewhere, recovery opens a copy to protect the newer version.
+
 ## Change a picture or colour
 
 1. In grid view, tap the headphones on **On repeat**, or open any note.
@@ -88,7 +96,9 @@ AI assistance was used for planning, implementation, illustrations, documentatio
 
 **Change and verification** — Previewing at 320, 390 and 580 CSS pixels exposed tight spacing in the toolbar. The narrow layout hides redundant sort icons and keeps the text label. Search, pinning, list view and editing were also exercised in the browser.
 
-**Reason** — Keeping the action names visible makes the controls easier to identify when there is no hover state.
+**Follow-up** — A phone user reported that tapping **Add label** could close or reload the page and lose an edit. The editor now uses label buttons inside the page and keeps the save button outside the scrolling area. `src/drafts.js` backs up edits locally, using the notebook scope returned by the API. In a 390-pixel-wide browser preview, the title, body and Chinese label survived a forced reload. Saving and reloading preserved the note. At 320 pixels, tapping an existing label kept the editor open and discarding the draft removed it. The original phone crash was not reproduced on a physical device.
+
+**Reason** — Keeping action names visible helps on touchscreens. Local drafts protect unfinished text even if the browser closes unexpectedly, while the user still decides when to save to the server.
 
 ### 3. Separating pictures from paper colours
 

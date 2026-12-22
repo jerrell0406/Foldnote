@@ -1,8 +1,9 @@
 <script setup>
-import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue'
+import { ref, computed, watch, onMounted, onUnmounted, nextTick } from 'vue'
 import { Plus, Search, X, Pin, Ellipsis, Trash2, LayoutGrid, List, Check, ChevronDown,
          ArrowDownWideNarrow, Pencil, NotebookPen, SearchX, CircleAlert, PinOff, Tag } from 'lucide-vue-next'
 import { api } from './api.js'
+import { draftKey, storeDraft, readDrafts, recoverNote } from './drafts.js'
 import Sketch from './Sketch.vue'
 import Appearance from './Appearance.vue'
 import { isHex } from '../server/styles.js'
@@ -16,7 +17,8 @@ const search = ref(null)
 const query = ref('')
 const pinnedOnly = ref(false)
 const selectedLabel = ref('')
-const view = ref(localStorage.getItem('fold-view') === 'list' ? 'list' : 'grid')
+const view = ref('grid')
+try { if (localStorage.getItem('fold-view') === 'list') view.value = 'list' } catch { /* Private mode */ }
 const sort = ref('Last edited')
 const menu = ref(null)
 const modal = ref(null)
@@ -29,6 +31,38 @@ const toast = ref('')
 let timer
 const appearance = ref(null)
 const readingPhoto = ref(false)
+const recovery = ref([])
+const backupStatus = ref('')
+const copyNotice = ref(false)
+let scope = ''
+let editingKey = null
+
+// Back up each change before the OS can unload the tab. This never calls the API.
+function backup() {
+  if (mode.value !== 'edit') return
+  const dirty = JSON.stringify(draft.value) !== original.value
+  const ok = storeDraft(editingKey, dirty ? draft.value : null)
+  backupStatus.value = !dirty ? '' : ok ? 'Draft on this device' : 'Draft backup unavailable'
+}
+watch(draft, backup, {deep:true, flush:'sync'})
+
+function finishEdit() {
+  if (editingKey) {
+    storeDraft(editingKey, null)
+    recovery.value = recovery.value.filter(item => item.key !== editingKey)
+  }
+  editingKey = null
+  backupStatus.value = ''
+  modal.value.close()
+  mode.value = ''
+  error.value = ''
+}
+
+function finishLabel(event) {
+  if (event.isComposing || event.keyCode === 229 || event.ctrlKey || event.metaKey) return
+  event.preventDefault()
+  event.currentTarget.blur()
+}
 
 const filtered = computed(() => {
   const term = query.value.toLowerCase().trim()
@@ -63,7 +97,7 @@ function clearFilters() {
 }
 function setView(name) {
   view.value = name
-  localStorage.setItem('fold-view',name)
+  try { localStorage.setItem('fold-view',name) } catch { /* Optional preference */ }
 }
 function toggleMenu(name) { menu.value = menu.value === name ? null : name }
 function closeMenu() { menu.value = null }
@@ -75,7 +109,10 @@ function message(text) {
 async function load() {
   loadError.value = ''
   try {
-    notes.value = (await api.list()).map(note => ({...note, picture:pictureOf(note)}))
+    const result = await api.list()
+    notes.value = result.notes.map(note => ({...note, picture:pictureOf(note)}))
+    scope = result.scope
+    recovery.value = readDrafts(scope).filter(item => item.key !== editingKey)
   } catch {
     loadError.value = 'Could not load your notes. Check your connection and try again.'
   } finally {
@@ -83,12 +120,19 @@ async function load() {
   }
 }
 
-async function openNote(note, action = 'edit') {
+async function openNote(note, action = 'edit', saved = null) {
+  if (modal.value.open || busy.value) return
   closeMenu()
   error.value = ''
-  draft.value = note ? {...note} : {title:'',content:'',label:'',color:'lilac',picture:'books',pinned:false}
-  original.value = JSON.stringify(draft.value)
+  const empty = {title:'',content:'',label:'',color:'lilac',picture:'books',pinned:false}
+  const resumed = saved && recoverNote(saved.note, notes.value)
+  const base = resumed?.current || note || empty
+  draft.value = {...(resumed?.note || base)}
+  original.value = JSON.stringify(base)
+  copyNotice.value = !!resumed?.asCopy
+  editingKey = saved?.key || (action !== 'delete' ? draftKey(scope) : null)
   mode.value = action === 'picture' ? 'edit' : action
+  if (saved) backup()
   await nextTick()
   modal.value.showModal()
   modal.value.scrollTop = 0
@@ -101,9 +145,7 @@ function close() {
     mode.value = 'discard'
     return
   }
-  modal.value.close()
-  mode.value = ''
-  error.value = ''
+  finishEdit()
 }
 function showDelete() {
   if (readingPhoto.value) return
@@ -134,8 +176,7 @@ async function change(action, success, showResult = false) {
     if (result) notes.value = [result, ...notes.value.filter(n => n.id !== result.id)]
     else notes.value = notes.value.filter(n => n.id !== draft.value.id)
     if (showResult && !filtered.value.some(n => n.id === result.id)) clearFilters()
-    if (modal.value.open) modal.value.close()
-    mode.value = ''
+    if (modal.value.open) finishEdit()
     message(success)
   } catch (e) {
     const reason = e.status ? e.message : 'Could not save your changes. Check your connection and retry.'
@@ -173,11 +214,13 @@ function shortcuts(e) {
 }
 onMounted(() => {
   load()
+  window.addEventListener('pagehide', backup)
   window.addEventListener('keydown',shortcuts)
   window.addEventListener('click',closeMenu)
 })
 onUnmounted(() => {
   clearTimeout(timer)
+  window.removeEventListener('pagehide', backup)
   window.removeEventListener('keydown',shortcuts)
   window.removeEventListener('click',closeMenu)
 })
@@ -223,6 +266,10 @@ onUnmounted(() => {
         </div>
       </div>
     </section>
+    <aside v-for="item in recovery" :key="item.key" class="recovery">
+      <div><strong>Unsaved draft</strong><span>{{ item.note.title || item.note.content || 'Untitled' }}</span></div>
+      <button type="button" class="control" @click="openNote(null, 'edit', item)">Resume draft</button>
+    </aside>
     <button v-if="selectedLabel" class="chip" @click="selectedLabel=''"><Tag :size="15"/>{{ selectedLabel }} <X :size="15"/></button>
     <div v-if="loading" class="empty" role="status">Opening your notebook…</div>
     <div v-else-if="loadError" class="empty" role="alert">
@@ -273,8 +320,11 @@ onUnmounted(() => {
   <dialog ref="modal" :class="{small:mode!=='edit'}" aria-labelledby="dialog-title"
     @cancel.self.prevent="requestClose" @click.self="requestClose">
     <section v-if="mode==='edit'" class="editor" @paste="appearance?.onPaste($event)">
-      <div class="dialog-row">
-        <h2 id="dialog-title">{{draft.id?'Edit note':'New note'}}</h2>
+      <div class="dialog-row editor-head">
+        <div>
+          <h2 id="dialog-title">{{draft.id?'Edit note':'New note'}}</h2>
+          <span v-if="backupStatus" class="backup-status">{{ backupStatus }}</span>
+        </div>
         <div class="edit-actions">
           <button type="button" class="icon select-pin" :aria-pressed="!!draft.pinned" aria-label="Pin note" @click="draft.pinned=!draft.pinned">
             <Pin :size="19" :fill="draft.pinned?'currentColor':'none'"/>
@@ -282,16 +332,29 @@ onUnmounted(() => {
           <button type="button" class="icon" aria-label="Close editor" @click="close"><X :size="21"/></button>
         </div>
       </div>
-      <div :class="['draft',isHex(draft.color)?'custom':draft.color]" :style="paperStyle(draft.color)">
-        <input class="title" ref="titleInput" v-model="draft.title" required maxlength="100" aria-label="Title" placeholder="Note title" />
-        <textarea v-model="draft.content" aria-label="Content" maxlength="10000" required placeholder="Start writing…"></textarea>
-        <div class="dialog-row">
-          <div class="tag-field"><Tag :size="17"/><input v-model="draft.label" aria-label="Label" list="labels" maxlength="28" placeholder="Add label" /></div>
-          <datalist id="labels"><option v-for="l in labels" :key="l" :value="l"></option></datalist>
-          <span class="length">{{draft.content.length}} / 10,000</span>
+      <div class="edit-panel" :inert="busy">
+        <p class="copy-info" v-if="copyNotice">The original changed or was deleted. Save this draft as a new note.</p>
+        <div :class="['draft',isHex(draft.color)?'custom':draft.color]" :style="paperStyle(draft.color)">
+          <input class="title" ref="titleInput" v-model="draft.title" required maxlength="100" aria-label="Title" placeholder="Note title" />
+          <textarea v-model="draft.content" aria-label="Content" maxlength="10000" required placeholder="Start writing…"></textarea>
+          <div class="dialog-row">
+            <label class="tag-field">
+              <Tag :size="17"/>
+              <input type="text" v-model="draft.label" aria-label="Label" autocomplete="off" autocorrect="off"
+                enterkeyhint="done" maxlength="28" placeholder="Add label" @keydown.enter="finishLabel" />
+            </label>
+            <span class="length">{{draft.content.length}} / 10,000</span>
+          </div>
+          <!-- In-page buttons avoid invoking a native datalist in mobile browsers. -->
+          <div v-if="labels.length" class="label-options" role="group" aria-label="Existing labels">
+            <button v-for="label in labels" :key="label" type="button"
+              :aria-pressed="draft.label===label" @click="draft.label = draft.label===label ? '' : label">
+              {{label}}
+            </button>
+          </div>
         </div>
+        <Appearance :busy="busy" v-model="draft" v-model:reading="readingPhoto" ref="appearance"/>
       </div>
-      <Appearance :busy="busy" v-model="draft" v-model:reading="readingPhoto" ref="appearance"/>
       <p class="error" role="alert" v-if="error">{{error}}</p>
       <div class="footer">
         <button type="button" v-if="draft.id" class="icon danger-link" :disabled="busy" aria-label="Delete note" @click="showDelete"><Trash2 :size="19"/></button>

@@ -1,4 +1,5 @@
 import express from 'express'
+import { createHash } from 'node:crypto'
 import { Buffer } from 'node:buffer'
 import { colors, isHex, isPhoto } from './styles.js'
 import { discardPhoto, savePicture } from './pictures.js'
@@ -74,6 +75,8 @@ export function createApp(db, { seed = true, secure = false } = {}) {
   app.get('/api/notes', async (req, res) => {
     const notes = await db.all(`SELECT ${columns} FROM notes WHERE notebook = ?
       ORDER BY pinned DESC, updated_at DESC, id DESC`, req.book)
+    // Isolate recovery data after a cookie reset without exposing the notebook cookie.
+    res.set('X-Draft-Scope', createHash('sha256').update(req.book).digest('hex'))
     res.json(notes)
   })
 

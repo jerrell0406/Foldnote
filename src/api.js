@@ -12,6 +12,9 @@ async function request(path = '', method = 'GET', note) {
     error.status = response.status
     throw error
   }
+  if (method === 'GET' && path === '') {
+    return { notes: data, scope: response.headers.get('X-Draft-Scope') }
+  }
   return data
 }
 

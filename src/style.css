@@ -9,7 +9,7 @@
 }
 * {box-sizing:border-box}
 body,h1,h2,p {margin:0}
-body:has(dialog[open]) {overflow:hidden}
+html:has(dialog[open]),body:has(dialog[open]) {overflow:hidden;overscroll-behavior-y:none}
 input,button,textarea {color:inherit;font:inherit}
 button {cursor:pointer;border:0;padding:0;background:none;display:inline-flex;align-items:center;justify-content:center;gap:8px;transition:background .16s,color .16s,box-shadow .16s,transform .16s}
 button:disabled {opacity:.48;cursor:default}
@@ -125,14 +125,32 @@ dialog {margin:auto;padding:0;border:none;color:inherit;background:#fff;border-r
 dialog::backdrop {background:#211a3d52;backdrop-filter:blur(4px)}
 dialog[open] {animation:appear .16s ease-out}
 @keyframes appear {from {opacity:.4;transform:translateY(8px) scale(.98)}}
-.editor,.confirm {padding:24px}
+.confirm {padding:24px}
+/* Keep the action row outside the scroll area when the keyboard shrinks the page. */
+.editor {--pad:24px;max-height:94dvh;display:flex;flex-direction:column}
+.editor-head {margin:var(--pad) var(--pad) 0;min-height:48px;flex:none}
+.edit-panel {padding:0 var(--pad) 14px;overflow:auto;overscroll-behavior:contain;min-height:0;scroll-padding-block:14px}
+.editor>.error {margin:0 var(--pad) 12px}
+.backup-status {font-size:.8125rem;color:#655e72;display:block}
+.copy-info {font-size:.9rem;line-height:1.4;margin-top:10px;color:#574486}
+.recovery {display:flex;align-items:center;justify-content:space-between;gap:10px;background:#f2efff;border:1px solid #dcd4f8;border-radius:15px;padding:12px 15px;margin-bottom:18px}
+.recovery div {display:grid;min-width:0;gap:3px}
+.recovery strong {font-size:.9rem;color:#5531c4}
+.recovery span {white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.recovery .control {flex:none;color:#5531c4;border-color:#d5caf6;min-height:42px}
+.label-options {display:flex;overflow-x:auto;gap:6px;padding:4px 3px;margin:0 -3px -4px;scrollbar-width:thin}
+.label-options button {flex:none;max-width:100%;min-height:35px;padding:5px 12px;border-radius:20px;background:#ffffffc9;color:#353043;font-size:.875rem;font-weight:550;border:1px solid #21114318;overflow-wrap:anywhere}
+.label-options button[aria-pressed=true] {background:var(--violet);color:white;border-color:var(--violet)}
+.label-options button:hover {border-color:var(--violet)}
 .dialog-row h2,.confirm h2 {letter-spacing:-.8px;font-size:1.4rem}
 .draft {background:var(--bg);border:1px solid #30214914;border-radius:15px;padding:17px;margin:14px 0 12px}
 .draft .title {font-size:1.36rem;letter-spacing:-.6px;font-weight:700;width:100%;line-height:1.45}
 textarea {resize:vertical;width:100%;height:clamp(88px,18vh,165px);display:block;line-height:1.6;margin:14px 0;min-height:86px}
 .draft input::placeholder,textarea::placeholder {color:#635e78}
 .tag-field {gap:7px;min-width:0;flex:1;color:#59536b}
-.tag-field input {width:100%}
+.tag-field input {width:100%;min-height:44px;font-size:1rem}
+.tag-field {cursor:text}
+.length {white-space:nowrap}
 .length {color:#655e72;font-size:.8rem}
 .edit-actions {display:flex;gap:8px}
 .picker-title h3 {margin:0;font-size:.94rem;letter-spacing:-.28px;font-weight:660}
@@ -165,7 +183,7 @@ textarea {resize:vertical;width:100%;height:clamp(88px,18vh,165px);display:block
 .photo-status,.photo-help {margin-top:12px;font-size:.9rem;line-height:1.5;color:#555064}
 .photo-help {padding:12px 14px;border-radius:12px;background:#f4f1ff}
 .photo-help button {margin:10px 0;min-height:42px;color:var(--violet)}
-.editor .footer {background:#fff;padding:14px 0 17px;margin:18px 0 -17px}
+.editor .footer {flex:none;background:#fff;padding:14px 0 max(17px, env(safe-area-inset-bottom));margin:0 var(--pad)}
 @media(max-width:555px) {
   .colors {grid-template-columns:repeat(7,1fr);gap:1px}
   .swatch {min-height:41px}
@@ -173,7 +191,7 @@ textarea {resize:vertical;width:100%;height:clamp(88px,18vh,165px);display:block
   .pictures {grid-template-columns:repeat(4,minmax(0,1fr));gap:7px}
   .pictures :is(button,.file-target) {height:47px}
   .picker-title .pick-link {min-height:44px}
-  .editor .footer {padding:12px 0;margin:15px 0 -12px}
+  .editor .footer {padding:12px 0 max(12px, env(safe-area-inset-bottom))}
 }
 .footer {justify-content:flex-end;gap:9px;border-top:1px solid var(--line);padding-top:17px;margin-top:20px}
 .footer .danger-link {margin-right:auto}
@@ -223,7 +241,10 @@ textarea {resize:vertical;width:100%;height:clamp(88px,18vh,165px);display:block
   .list .actions {grid-column:2}
   .list .label {max-width:93%}
   .list .blank {height:30px}
-  .editor,.confirm {padding:18px}
+  .editor {--pad:18px}
+  .confirm {padding:18px}
+  .recovery {padding:10px}
+  .recovery .control {padding-inline:10px}
   .draft {padding:15px}
   .cancel {padding:0 10px}
 }
@@ -248,4 +269,11 @@ textarea {resize:vertical;width:100%;height:clamp(88px,18vh,165px);display:block
 @media (max-width:345px) {
   .tools .control>svg:first-child {display:none}
   .footer .cancel {padding-inline:6px}
+}
+
+@media(max-height:480px) {
+  .editor-head {min-height:36px;margin-top:6px}
+  .editor-head h2 {font-size:1.1rem}
+  .editor .footer {padding:5px 0}
+  .backup-status {font-size: .76rem}
 }

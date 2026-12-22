@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createApp } from '../server/app.js'
 import { openSQLite } from '../server/sqlite.js'
+import { draftKey, storeDraft, readDrafts, recoverNote } from '../src/drafts.js'
 
 const dir = mkdtempSync(join(tmpdir(), 'foldnote-'))
 let db, server, base
@@ -142,4 +143,67 @@ test('Photos survive pinning, stay private and are removed on replacement or del
   await user('GET',url,undefined,404)
   await user('DELETE',path,undefined,204)
   assert.equal(await db.photos.get(newer.picture),undefined)
+})
+
+
+test('Two visits to one notebook have the same draft scope, different notebooks do not', async () => {
+  const first = await fetch(base)
+  const cookie = first.headers.get('set-cookie').split(';')[0]
+  const scope = first.headers.get('x-draft-scope')
+  const repeated = await fetch(base, { headers: {cookie} })
+  const guest = await fetch(base)
+  assert.ok(scope)
+  assert.notEqual(scope, cookie.split('=')[1])
+  assert.equal(repeated.headers.get('x-draft-scope'), scope)
+  assert.notEqual(guest.headers.get('x-draft-scope'), scope)
+  await Promise.all([first.json(), repeated.json(), guest.json()])
+})
+
+test('Recover labelled drafts independently and clear only the saved or discarded edit', t => {
+  const existing = Object.getOwnPropertyDescriptor(globalThis, 'localStorage')
+  t.after(() => {
+    if (existing) Object.defineProperty(globalThis, 'localStorage', existing)
+    else delete globalThis.localStorage
+  })
+  const storage = Object.create({
+    getItem(key) { return this[key] },
+    setItem(key, value) { this[key] = value },
+    removeItem(key) { delete this[key] }
+  })
+  Object.defineProperty(globalThis, 'localStorage', {value:storage, configurable:true})
+  const first = draftKey('here'), other = draftKey('here')
+  const note = {...draft, label:'复习', picture:'books', pinned:true}
+  assert.ok(storeDraft(first, note))
+  assert.ok(storeDraft(other, {...note, title:'Another tab'}))
+  assert.equal(readDrafts('here').length, 2)
+  assert.deepEqual(readDrafts('elsewhere'), [])
+  assert.ok(storeDraft(other, null))
+  const [saved] = readDrafts('here')
+  assert.deepEqual(recoverNote(saved.note, []).note, note)
+  assert.ok(storeDraft(first, null))
+  assert.deepEqual(readDrafts('here'), [])
+  storage[first] = JSON.stringify({note, time:0})
+  assert.deepEqual(readDrafts('here'), [])
+  assert.equal(storage[first], undefined)
+  Object.defineProperty(globalThis, 'localStorage', {get() { throw Error('blocked') }, configurable:true})
+  assert.equal(storeDraft(first, note), false)
+  assert.deepEqual(readDrafts('here'), [])
+})
+
+test('An interrupted edit can be saved, but an out-of-date draft is a copy', async () => {
+  const user = browser()
+  const saved = await user('POST','',{...draft, picture:'books'},201)
+  const edit = {...saved, label:'Study', content:'Revision notes'}
+  const resumed = recoverNote(edit, [saved])
+  assert.equal(resumed.note.id, saved.id)
+  assert.equal(resumed.current.label, 'Test')
+  const changed = await user('PUT','/'+saved.id,resumed.note)
+  assert.equal((await user('GET','/'+saved.id)).label,'Study')
+  for (const notes of [[changed], []]) {
+    const recovered = recoverNote({...edit, picture:'photo-old.png'}, notes)
+    assert.equal(recovered.asCopy, true)
+    assert.equal(recovered.note.id, undefined)
+    assert.equal(recovered.note.picture, 'none')
+    assert.equal(recovered.note.content, 'Revision notes')
+  }
 })
