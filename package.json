@@ -1,0 +1,25 @@
+{
+  "name":"foldnote",
+  "version":"1.0.0",
+  "private":true,
+  "type":"module",
+  "engines":{"node":">=22.13.0"},
+  "scripts":{
+    "dev":"vite build && node server/index.js",
+    "build":"vite build && node hosting/build.mjs",
+    "build:web":"vite build",
+    "start":"node server/index.js",
+    "test":"node --test tests/api.test.js"
+  },
+  "dependencies":{
+    "express":"^5.1.0",
+    "vue":"^3.5.22",
+    "lucide-vue-next":"^0.552.0",
+    "@fontsource-variable/dm-sans":"^5.2.6"
+  },
+  "devDependencies":{
+    "vite":"^7.2.0",
+    "@vitejs/plugin-vue":"^6.0.1",
+    "esbuild":"^0.27.0"
+  }
+}

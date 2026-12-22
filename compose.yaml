@@ -1,0 +1,9 @@
+services:
+  foldnote:
+    build: .
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - notes:/app/data
+volumes:
+  notes:

@@ -1,0 +1,11 @@
+node_modules/
+dist/
+build/
+data/
+*.sqlite*
+*.db
+*.log
+.env*
+.wrangler/
+.DS_Store
+hosting/web-assets.generated.js
